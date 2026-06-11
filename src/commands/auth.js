@@ -1,10 +1,12 @@
 const http = require('http');
+const crypto = require('crypto');
 const { getAuthUrl } = require('../config/environments');
 const { saveCredentials, getCredentialsPath } = require('../lib/credentials');
 
 const DEFAULT_PORT = 9999;
 const CALLBACK_HOST = '127.0.0.1';
 const MAX_CALLBACK_BODY_BYTES = 1024 * 1024;
+const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
 function findAvailablePort(startPort) {
   return new Promise((resolve, reject) => {
@@ -21,6 +23,10 @@ function findAvailablePort(startPort) {
   });
 }
 const REQUIRED_CALLBACK_FIELDS = ['auth_token', 'refresh_token', 'client_id'];
+
+function createCallbackState() {
+  return crypto.randomBytes(32).toString('base64url');
+}
 
 function parseBody(req) {
   return new Promise((resolve, reject) => {
@@ -59,6 +65,19 @@ function buildCredentials(params) {
   };
 }
 
+function validateCallbackState(params, expectedState) {
+  if (params.state && params.state !== expectedState) {
+    throw new Error('Authorization callback state mismatch.');
+  }
+}
+
+function buildAuthUrl(authUrl, redirectUrl, state) {
+  const url = new URL(authUrl);
+  url.searchParams.set('redirect_url', redirectUrl);
+  url.searchParams.set('state', state);
+  return url.toString();
+}
+
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -94,58 +113,92 @@ async function authSetup(options = {}) {
   const port = await findAvailablePort(preferredPort);
   const authUrl = options.url || getAuthUrl();
   const credentialsPath = getCredentialsPath();
+  const state = createCallbackState();
+  const callbackPath = `/callback/${state}`;
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timeoutId;
+
+    function finish(err, message) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      const complete = () => {
+        if (err) reject(err);
+        else resolve(message);
+      };
+      if (server.listening) server.close(complete);
+      else complete();
+    }
+
     const server = http.createServer(async (req, res) => {
-      if (req.method === 'GET') {
-        respondHtml(res, 200, 'Waiting for authorization…', 'Please complete the authorization in the browser.');
+      const requestUrl = new URL(req.url || '/', `http://${CALLBACK_HOST}:${port}`);
+
+      if (requestUrl.pathname !== callbackPath) {
+        res.writeHead(404);
+        res.end();
         return;
       }
 
-      if (req.method === 'POST') {
-        try {
-          const params = await parseBody(req);
+      if (req.method !== 'POST') {
+        res.writeHead(405, { Allow: 'POST' });
+        res.end();
+        return;
+      }
 
-          if (params.error) {
-            const errMsg = params.error;
-            respondHtml(res, 400, 'Authorization failed', errMsg);
-            server.close();
-            reject(new Error(errMsg));
-            return;
-          }
+      try {
+        const params = {
+          ...Object.fromEntries(requestUrl.searchParams),
+          ...await parseBody(req),
+        };
 
-          const credentials = buildCredentials(params);
-          saveCredentials(credentials);
+        validateCallbackState(params, state);
 
-          respondHtml(res, 200, 'Authorization successful!', 'Credentials saved. You can close this tab and return to the terminal.');
-
-          const message = `Authorization successful! Credentials saved to ${credentialsPath}`;
-          console.log(`\n✓ ${message}`);
-
-          setTimeout(() => { server.close(); resolve(message); }, 500);
-        } catch (err) {
-          respondHtml(res, 500, 'Authorization failed', err.message);
-          server.close();
-          reject(err);
+        if (params.error) {
+          const errMsg = params.error;
+          respondHtml(res, 400, 'Authorization failed', errMsg);
+          finish(new Error(errMsg));
+          return;
         }
-        return;
-      }
 
-      res.writeHead(405);
-      res.end();
+        const credentials = buildCredentials(params);
+        saveCredentials(credentials);
+
+        respondHtml(res, 200, 'Authorization successful!', 'Credentials saved. You can close this tab and return to the terminal.');
+
+        const message = `Authorization successful! Credentials saved to ${credentialsPath}`;
+        console.log(`\n✓ ${message}`);
+
+        setTimeout(() => finish(null, message), 500);
+      } catch (err) {
+        respondHtml(res, 400, 'Authorization failed', err.message);
+        finish(err);
+      }
     });
 
-    server.on('error', reject);
+    server.on('error', finish);
 
     server.listen(port, CALLBACK_HOST, async () => {
-      const redirectUrl = `http://${CALLBACK_HOST}:${port}/callback`;
-      const fullAuthUrl = `${authUrl}?redirect_url=${encodeURIComponent(redirectUrl)}`;
+      timeoutId = setTimeout(() => {
+        finish(new Error('Authorization timed out. Please run auth_setup again.'));
+      }, AUTH_TIMEOUT_MS);
+      const redirectUrl = `http://${CALLBACK_HOST}:${port}${callbackPath}`;
+      const fullAuthUrl = buildAuthUrl(authUrl, redirectUrl, state);
+
+      if (typeof options.onAuthUrl === 'function') {
+        options.onAuthUrl(fullAuthUrl);
+      }
 
       console.log('Opening browser for authorization… (waiting for callback)');
 
       try {
-        const { default: open } = await import('open');
-        await open(fullAuthUrl);
+        if (options.openBrowser === false) {
+          console.log(`Please visit: ${fullAuthUrl}`);
+        } else {
+          const { default: open } = await import('open');
+          await open(fullAuthUrl);
+        }
       } catch (_) {
         console.log(`Could not open browser automatically.\nPlease visit: ${fullAuthUrl}`);
       }

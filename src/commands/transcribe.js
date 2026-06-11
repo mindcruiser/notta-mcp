@@ -3,12 +3,13 @@ const path = require('path');
 const crypto = require('crypto');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const { get, post } = require('../lib/apiClient');
-const { loadCredentials, updateCredentials } = require('../lib/credentials');
+const { loadCredentials } = require('../lib/credentials');
 
 const SUPPORTED_EXTENSIONS = new Set([
   '.wav', '.mp3', '.m4a', '.caf', '.aiff', '.avi', '.rmvb',
   '.flv', '.mp4', '.mov', '.wmv', '.wma', '.webm', '.3gp', '.ogg', '.mts',
 ]);
+let cachedS3Credentials = null;
 
 function expandHome(inputPath) {
   if (inputPath === '~') return require('os').homedir();
@@ -124,22 +125,20 @@ async function validateMediaFile(filePath) {
 }
 
 async function getS3Credentials() {
-  const creds = loadCredentials();
+  loadCredentials();
 
-  // Check cached S3 credentials
-  const s3 = creds.s3_credentials;
-  if (s3 && s3.expiration) {
+  if (cachedS3Credentials && cachedS3Credentials.expiration) {
     const now = Math.floor(Date.now() / 1000);
     // Refresh if expiration is within 60 seconds
-    if (now < s3.expiration - 60) {
-      return s3;
+    if (now < cachedS3Credentials.expiration - 60) {
+      return cachedS3Credentials;
     }
   }
 
   // Fetch fresh S3 credentials
   console.log('Fetching S3 upload credentials…');
   const data = await get('/transcription/v0/file/upload-credentials');
-  updateCredentials({ s3_credentials: data });
+  cachedS3Credentials = data;
   return data;
 }
 

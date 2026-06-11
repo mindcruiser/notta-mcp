@@ -4,14 +4,14 @@
   "display_name": "Notta",
   "version": "1.0.2",
   "description": "Transcribe local audio and video files with Notta, then search, list, and view Notta transcription records from Claude Desktop.",
-  "long_description": "Notta lets Claude Desktop upload allowed local audio/video files to Notta for transcription and retrieve transcription records. During installation, users choose the local directories that this extension may read from. The extension stores OAuth credentials locally and uses Notta's public API to create and read transcription records.",
+  "long_description": "Notta lets Claude Desktop upload allowed local audio/video files to Notta for transcription and retrieve transcription records. During installation, users choose the local directories that this extension may read from. The extension stores OAuth credentials locally with restricted file permissions, keeps temporary S3 upload credentials only in memory, and uses Notta's public API to create and read transcription records.",
   "author": {
     "name": "Notta Labs",
     "url": "https://www.notta.ai"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/mcp-publisher/notta-mcp"
+    "url": "https://github.com/mindcruiser/notta-mcp"
   },
   "homepage": "https://www.notta.ai",
   "documentation": "https://www.notta.ai/en/help",
@@ -65,7 +65,7 @@
     "meeting",
     "mcp"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN License",
   "privacy_policies": [
     "https://www.notta.ai/en/privacy"
   ],
