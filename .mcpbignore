@@ -1,0 +1,10 @@
+.git/
+.idea/
+node_modules/.cache/
+.mcpb-build/
+*.mcpb
+*.tgz
+.DS_Store
+.env
+.env.*
+npm-debug.log*

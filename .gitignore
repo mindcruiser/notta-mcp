@@ -1,0 +1,11 @@
+node_modules/
+dist/
+src/config/buildEnv.js
+.idea/
+*.tgz
+*.mcpb
+.mcpb-build/
+.DS_Store
+.env
+.env.*
+.npmrc
