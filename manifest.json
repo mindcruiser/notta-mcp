@@ -11,7 +11,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/notta-labs/notta-mcp"
+    "url": "https://github.com/mcp-publisher/notta-mcp"
   },
   "homepage": "https://www.notta.ai",
   "documentation": "https://www.notta.ai/en/help",
