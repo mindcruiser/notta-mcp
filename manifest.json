@@ -1,0 +1,96 @@
+{
+  "manifest_version": "0.3",
+  "name": "notta-mcp",
+  "display_name": "Notta",
+  "version": "1.0.2",
+  "description": "Transcribe local audio and video files with Notta, then search, list, and view Notta transcription records from Claude Desktop.",
+  "long_description": "Notta lets Claude Desktop upload allowed local audio/video files to Notta for transcription and retrieve transcription records. During installation, users choose the local directories that this extension may read from. The extension rejects uploads larger than 2 GB or longer than 4 hours, stores OAuth credentials locally with restricted file permissions, keeps temporary S3 upload credentials only in memory, and uses Notta's public API to create and read transcription records.",
+  "author": {
+    "name": "Notta Labs",
+    "url": "https://www.notta.ai"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mindcruiser/notta-mcp"
+  },
+  "homepage": "https://www.notta.ai",
+  "documentation": "https://www.notta.ai/en/help",
+  "support": "https://www.notta.ai/en/contact",
+  "server": {
+    "type": "node",
+    "entry_point": "dist/notta-mcp.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/dist/notta-mcp.js",
+        "${user_config.allowed_directories}"
+      ],
+      "env": {
+        "NOTTA_MCP_EXTENSION": "1"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "auth_setup",
+      "description": "Authorize Notta through the official Notta browser flow and save local credentials for the desktop extension."
+    },
+    {
+      "name": "transcribe",
+      "description": "Upload an allowed local audio/video file up to 2 GB and 4 hours to Notta and start transcription."
+    },
+    {
+      "name": "status",
+      "description": "Check a Notta transcription record status, optionally waiting until completion."
+    },
+    {
+      "name": "view",
+      "description": "Read the transcription result for a Notta record."
+    },
+    {
+      "name": "search",
+      "description": "Search Notta records by keyword."
+    },
+    {
+      "name": "list",
+      "description": "List Notta records and folders."
+    }
+  ],
+  "tools_generated": false,
+  "keywords": [
+    "notta",
+    "transcription",
+    "audio",
+    "video",
+    "meeting",
+    "mcp"
+  ],
+  "license": "SEE LICENSE IN License",
+  "privacy_policies": [
+    "https://www.notta.ai/en/privacy"
+  ],
+  "compatibility": {
+    "claude_desktop": ">=1.0.0",
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "user_config": {
+    "allowed_directories": {
+      "type": "directory",
+      "title": "Allowed media folders",
+      "description": "Select the folders that Notta may read local audio/video files from for transcription uploads.",
+      "multiple": true,
+      "required": true,
+      "default": [
+        "${DESKTOP}",
+        "${DOCUMENTS}"
+      ]
+    }
+  }
+}

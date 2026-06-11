@@ -1,0 +1,58 @@
+{
+  "name": "@notta-labs/notta-mcp",
+  "version": "1.0.2",
+  "description": "Notta MCP desktop extension for Claude Desktop",
+  "main": "dist/notta-mcp.js",
+  "bin": {
+    "notta-mcp": "./dist/notta-mcp.js"
+  },
+  "files": [
+    "dist/",
+    "License",
+    "README.md",
+    "manifest.json"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "prepack": "npm run build",
+    "pack": "npm pack",
+    "mcpb:pack": "node scripts/pack-mcpb.js",
+    "test:security": "node scripts/security-self-test.js",
+    "verify:release": "npm run test:security && npm audit --package-lock-only --omit=dev --audit-level=high --registry=https://registry.npmjs.org && npm run build && npm run mcpb:pack"
+  },
+  "keywords": [
+    "mcp",
+    "notta"
+  ],
+  "author": "Notta Labs",
+  "license": "SEE LICENSE IN License",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mindcruiser/notta-mcp.git"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1066.0",
+    "@aws-sdk/lib-storage": "^3.1066.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "music-metadata": "^11.12.3",
+    "open": "^11.0.0",
+    "zod": "^3.25.76"
+  },
+  "overrides": {
+    "@hono/node-server": "1.19.14",
+    "express-rate-limit": "8.5.2",
+    "fast-uri": "3.1.2",
+    "fast-xml-builder": "1.2.0",
+    "fast-xml-parser": "5.8.0",
+    "hono": "4.12.25",
+    "ip-address": "10.2.0",
+    "qs": "6.15.2"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "esbuild": "^0.27.4"
+  }
+}
