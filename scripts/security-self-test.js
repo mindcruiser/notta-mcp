@@ -24,8 +24,10 @@ const {
   validateOrderBy,
 } = require('../src/lib/validation');
 const {
+  DEV_DEFAULT_DIRECTORIES_ENV,
   MAX_UPLOAD_BYTES,
   MAX_UPLOAD_DURATION_SECONDS,
+  getConfiguredAllowedDirectories,
   validateMediaMetadata,
   validateMediaStats,
 } = require('../src/commands/transcribe');
@@ -182,12 +184,13 @@ async function testOAuthCallbackRouting() {
     NOTTA_MCP_DEV_ALLOW_URL_OVERRIDE: undefined,
     NOTTA_AUTH_URL: undefined,
   }, async () => {
-    const { pending, redirectUrl } = await startAuthSetup(39101);
+    const { pending, redirectUrl, state } = await startAuthSetup(39101);
     const wrongPath = new URL(redirectUrl);
     wrongPath.pathname = '/wrong-path';
     assert.strictEqual(await postForm(wrongPath.toString(), {}), 404);
     assert.strictEqual(await get(redirectUrl), 405);
     await postForm(redirectUrl, {
+      state,
       auth_token: 'auth',
       refresh_token: 'refresh',
       client_id: 'client',
@@ -200,6 +203,21 @@ async function testOAuthCallbackRouting() {
     NOTTA_AUTH_URL: undefined,
   }, async () => {
     const { pending, redirectUrl } = await startAuthSetup(39111);
+    const handled = pending.catch((err) => err);
+    const missingStateStatusCode = await postForm(redirectUrl, {
+      auth_token: 'auth',
+      refresh_token: 'refresh',
+      client_id: 'client',
+    });
+    assert.strictEqual(missingStateStatusCode, 400);
+    assert.match((await handled).message, /state mismatch/);
+  });
+
+  await withEnv({
+    NOTTA_MCP_DEV_ALLOW_URL_OVERRIDE: undefined,
+    NOTTA_AUTH_URL: undefined,
+  }, async () => {
+    const { pending, redirectUrl } = await startAuthSetup(39131);
     const handled = pending.catch((err) => err);
     const statusCode = await postForm(redirectUrl, {
       state: 'wrong-state',
@@ -215,9 +233,10 @@ async function testOAuthCallbackRouting() {
     NOTTA_MCP_DEV_ALLOW_URL_OVERRIDE: undefined,
     NOTTA_AUTH_URL: undefined,
   }, async () => {
-    const { pending, redirectUrl } = await startAuthSetup(39121);
+    const { pending, redirectUrl, state } = await startAuthSetup(39121);
     const handled = pending.catch((err) => err);
     const statusCode = await postForm(redirectUrl, {
+      state,
       auth_token: 'auth',
       refresh_token: 'refresh',
     });
@@ -264,6 +283,39 @@ function testUploadLimits() {
   );
 }
 
+async function testAllowedDirectoryDefaults() {
+  const previousArgv = process.argv;
+  process.argv = previousArgv.slice(0, 2);
+
+  try {
+    await withEnv({
+      NOTTA_MCP_ALLOWED_DIRECTORIES: undefined,
+      [DEV_DEFAULT_DIRECTORIES_ENV]: undefined,
+    }, async () => {
+      assert.deepStrictEqual(getConfiguredAllowedDirectories(), []);
+    });
+
+    await withEnv({
+      NOTTA_MCP_ALLOWED_DIRECTORIES: undefined,
+      [DEV_DEFAULT_DIRECTORIES_ENV]: '1',
+    }, async () => {
+      const dirs = getConfiguredAllowedDirectories();
+      assert.ok(dirs.includes(path.join(os.homedir(), 'Desktop')));
+      assert.ok(dirs.includes(path.join(os.homedir(), 'Documents')));
+      assert.ok(dirs.includes(path.join(os.homedir(), 'Downloads')));
+    });
+
+    await withEnv({
+      NOTTA_MCP_ALLOWED_DIRECTORIES: JSON.stringify(['/tmp/notta-audio']),
+      [DEV_DEFAULT_DIRECTORIES_ENV]: undefined,
+    }, async () => {
+      assert.deepStrictEqual(getConfiguredAllowedDirectories(), [path.resolve('/tmp/notta-audio')]);
+    });
+  } finally {
+    process.argv = previousArgv;
+  }
+}
+
 (async () => {
   await testAuthUrlOverridePolicy();
   testPublicAuthSchema();
@@ -271,6 +323,7 @@ function testUploadLimits() {
   await testOAuthCallbackRouting();
   testInputValidation();
   testUploadLimits();
+  await testAllowedDirectoryDefaults();
   console.log('security self-test passed');
 })().catch((err) => {
   console.error(err);

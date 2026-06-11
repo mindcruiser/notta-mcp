@@ -80,7 +80,7 @@ For local development without MCPB, build the server and add this to Claude Desk
 }
 ```
 
-You may pass multiple allowed folders as additional arguments.
+At least one allowed folder is required. The server does not allow Desktop, Documents, Downloads, or any other local folder by default. You may pass multiple allowed folders as additional arguments.
 
 ## Privacy
 

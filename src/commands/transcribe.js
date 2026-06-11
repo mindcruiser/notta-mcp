@@ -11,6 +11,7 @@ const SUPPORTED_EXTENSIONS = new Set([
 ]);
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_UPLOAD_DURATION_SECONDS = 4 * 60 * 60;
+const DEV_DEFAULT_DIRECTORIES_ENV = 'NOTTA_MCP_DEV_ALLOW_DEFAULT_DIRECTORIES';
 let cachedS3Credentials = null;
 
 function expandHome(inputPath) {
@@ -49,12 +50,16 @@ function getConfiguredAllowedDirectories() {
     return configured.map((dir) => path.resolve(expandHome(dir)));
   }
 
-  const home = require('os').homedir();
-  return [
-    path.join(home, 'Desktop'),
-    path.join(home, 'Documents'),
-    path.join(home, 'Downloads'),
-  ];
+  if (process.env[DEV_DEFAULT_DIRECTORIES_ENV] === '1') {
+    const home = require('os').homedir();
+    return [
+      path.join(home, 'Desktop'),
+      path.join(home, 'Documents'),
+      path.join(home, 'Downloads'),
+    ];
+  }
+
+  return [];
 }
 
 function resolveAllowedDirectories() {
@@ -86,7 +91,7 @@ function assertFileIsAllowed(filePath) {
   const allowedDirectories = resolveAllowedDirectories();
   if (allowedDirectories.length === 0) {
     throw new Error(
-      'No valid allowed directories are configured. Reinstall the Notta extension and select at least one folder that contains media files to transcribe.'
+      'No valid allowed directories are configured. Reinstall the Notta extension and select at least one folder, or pass allowed folders in the manual MCP configuration.'
     );
   }
 
@@ -226,8 +231,10 @@ async function transcribe(filePath, options = {}) {
 }
 
 module.exports = {
+  DEV_DEFAULT_DIRECTORIES_ENV,
   MAX_UPLOAD_BYTES,
   MAX_UPLOAD_DURATION_SECONDS,
+  getConfiguredAllowedDirectories,
   transcribe,
   validateMediaFile,
   validateMediaMetadata,

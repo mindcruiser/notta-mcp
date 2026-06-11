@@ -72,7 +72,7 @@ function buildCredentials(params) {
 }
 
 function validateCallbackState(params, expectedState) {
-  if (params.state && params.state !== expectedState) {
+  if (!params.state || params.state !== expectedState) {
     throw new Error('Authorization callback state mismatch.');
   }
 }

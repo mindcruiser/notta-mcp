@@ -13,6 +13,7 @@ This branch prepares the Notta MCP server for Claude Desktop Extension / MCPB su
 
 - Users select allowed media folders during extension installation.
 - `transcribe` validates that the requested local file is inside an allowed folder before reading it.
+- Manual MCP configuration must pass at least one allowed folder; there are no default allowed folders in published builds.
 - `transcribe` rejects files larger than 2 GB or longer than 4 hours before upload.
 - OAuth credentials are stored locally at `~/.config/notta_cli/credentials.json` with restricted directory/file permissions.
 - Audio/video files are uploaded using Notta-provided S3 credentials and then submitted to Notta for transcription. Temporary S3 credentials are kept only in memory.
