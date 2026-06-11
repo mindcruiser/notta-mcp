@@ -20,13 +20,14 @@
     "prepack": "npm run build",
     "pack": "npm pack",
     "mcpb:pack": "node scripts/pack-mcpb.js",
-    "test:security": "node scripts/security-self-test.js"
+    "test:security": "node scripts/security-self-test.js",
+    "verify:submission": "npm run test:security && npm audit --package-lock-only --omit=dev --audit-level=high --registry=https://registry.npmjs.org && npm run build && npm run mcpb:pack"
   },
   "keywords": [
     "mcp",
     "notta"
   ],
-  "author": "",
+  "author": "Notta Labs",
   "license": "SEE LICENSE IN License",
   "repository": {
     "type": "git",

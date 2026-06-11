@@ -11,7 +11,24 @@ const {
   saveCredentials,
   updateCredentials,
 } = require('../src/lib/credentials');
+const {
+  getAuthUrl,
+  getOpenApiBaseUrl,
+  PROD_AUTH_URL,
+  PROD_OPENAPI_URL,
+} = require('../src/config/environments');
 const { authSetup } = require('../src/commands/auth');
+const {
+  encodeRecordId,
+  validateGroupId,
+  validateOrderBy,
+} = require('../src/lib/validation');
+const {
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_DURATION_SECONDS,
+  validateMediaMetadata,
+  validateMediaStats,
+} = require('../src/commands/transcribe');
 
 function mode(filePath) {
   return fs.statSync(filePath).mode & 0o777;
@@ -48,11 +65,28 @@ function get(url) {
   });
 }
 
+function withEnv(values, fn) {
+  const previous = {};
+  Object.keys(values).forEach((key) => {
+    previous[key] = process.env[key];
+    if (values[key] === undefined) delete process.env[key];
+    else process.env[key] = values[key];
+  });
+
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      Object.keys(values).forEach((key) => {
+        if (previous[key] === undefined) delete process.env[key];
+        else process.env[key] = previous[key];
+      });
+    });
+}
+
 async function startAuthSetup(port) {
   let authUrl;
   const pending = authSetup({
     port,
-    url: 'https://app.notta.ai/auth-cli',
     openBrowser: false,
     onAuthUrl: (url) => { authUrl = url; },
   });
@@ -68,6 +102,35 @@ async function startAuthSetup(port) {
   assert.ok(state, 'auth URL should include state');
 
   return { pending, redirectUrl, state };
+}
+
+async function testAuthUrlOverridePolicy() {
+  await withEnv({
+    NOTTA_MCP_DEV_ALLOW_URL_OVERRIDE: undefined,
+    NOTTA_AUTH_URL: 'https://attacker.example/auth-cli',
+    NOTTA_OPENAPI_URL: 'https://attacker.example/public',
+  }, async () => {
+    assert.strictEqual(getAuthUrl(), PROD_AUTH_URL);
+    assert.strictEqual(getOpenApiBaseUrl(), PROD_OPENAPI_URL);
+    await assert.rejects(
+      authSetup({
+        port: 39091,
+        url: 'https://attacker.example/auth-cli',
+        openBrowser: false,
+      }),
+      /Auth URL overrides are disabled/
+    );
+  });
+}
+
+function testPublicAuthSchema() {
+  const entrypoint = fs.readFileSync(path.join(__dirname, '..', 'bin', 'notta-mcp.js'), 'utf-8');
+  const authStart = entrypoint.indexOf("'auth_setup'");
+  const transcribeStart = entrypoint.indexOf('// ── transcribe');
+  assert.ok(authStart > -1 && transcribeStart > authStart, 'auth_setup section should be present');
+  const authSection = entrypoint.slice(authStart, transcribeStart);
+  assert.ok(!/\burl\s*:/.test(authSection), 'auth_setup schema must not expose url');
+  assert.ok(!/authSetup\(\{\s*port,\s*url\s*\}\)/.test(authSection), 'auth_setup handler must not pass url');
 }
 
 async function testCredentialsFilePermissions() {
@@ -115,7 +178,10 @@ async function testOAuthCallbackRouting() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'notta-auth-'));
   process.env.NOTTA_CLI_CREDENTIALS_FILE = path.join(tempRoot, 'credentials.json');
 
-  {
+  await withEnv({
+    NOTTA_MCP_DEV_ALLOW_URL_OVERRIDE: undefined,
+    NOTTA_AUTH_URL: undefined,
+  }, async () => {
     const { pending, redirectUrl } = await startAuthSetup(39101);
     const wrongPath = new URL(redirectUrl);
     wrongPath.pathname = '/wrong-path';
@@ -127,9 +193,12 @@ async function testOAuthCallbackRouting() {
       client_id: 'client',
     });
     await pending;
-  }
+  });
 
-  {
+  await withEnv({
+    NOTTA_MCP_DEV_ALLOW_URL_OVERRIDE: undefined,
+    NOTTA_AUTH_URL: undefined,
+  }, async () => {
     const { pending, redirectUrl } = await startAuthSetup(39111);
     const handled = pending.catch((err) => err);
     const statusCode = await postForm(redirectUrl, {
@@ -140,9 +209,12 @@ async function testOAuthCallbackRouting() {
     });
     assert.strictEqual(statusCode, 400);
     assert.match((await handled).message, /state mismatch/);
-  }
+  });
 
-  {
+  await withEnv({
+    NOTTA_MCP_DEV_ALLOW_URL_OVERRIDE: undefined,
+    NOTTA_AUTH_URL: undefined,
+  }, async () => {
     const { pending, redirectUrl } = await startAuthSetup(39121);
     const handled = pending.catch((err) => err);
     const statusCode = await postForm(redirectUrl, {
@@ -151,12 +223,54 @@ async function testOAuthCallbackRouting() {
     });
     assert.strictEqual(statusCode, 400);
     assert.match((await handled).message, /missing required fields/);
-  }
+  });
+}
+
+function testInputValidation() {
+  assert.strictEqual(encodeRecordId('Record_123-abc'), 'Record_123-abc');
+  ['../record', 'record/id', 'record?id=1', '', 'a'.repeat(129)].forEach((value) => {
+    assert.throws(() => encodeRecordId(value), /record_id/);
+  });
+
+  assert.strictEqual(validateGroupId('0'), '0');
+  assert.strictEqual(validateGroupId(undefined), undefined);
+  ['../group', 'group/id', 'group?id=1', '', 'a'.repeat(129)].forEach((value) => {
+    assert.throws(() => validateGroupId(value), /group_id/);
+  });
+
+  ['created', 'updated', 'name'].forEach((value) => {
+    assert.strictEqual(validateOrderBy(value), value);
+  });
+  assert.throws(() => validateOrderBy('created_at'), /order_by/);
+}
+
+function fakeStats(size, isFile = true) {
+  return { size, isFile: () => isFile };
+}
+
+function testUploadLimits() {
+  validateMediaStats('/tmp/sample.mp3', fakeStats(1));
+  assert.throws(() => validateMediaStats('/tmp/sample.mp3', fakeStats(0)), /empty/);
+  assert.throws(() => validateMediaStats('/tmp/sample.mp3', fakeStats(MAX_UPLOAD_BYTES + 1)), /maximum upload size/);
+  assert.throws(() => validateMediaStats('/tmp/sample.mp3', fakeStats(1, false)), /regular file/);
+  assert.throws(() => validateMediaStats('/tmp/sample.exe', fakeStats(1)), /Unsupported file format/);
+
+  validateMediaMetadata({ format: { numberOfChannels: 1, duration: 60 } });
+  assert.throws(() => validateMediaMetadata({ format: { numberOfChannels: 0, duration: 60 } }), /No audio track/);
+  assert.throws(() => validateMediaMetadata({ format: { numberOfChannels: 1 } }), /duration/);
+  assert.throws(
+    () => validateMediaMetadata({ format: { numberOfChannels: 1, duration: MAX_UPLOAD_DURATION_SECONDS + 1 } }),
+    /maximum upload duration/
+  );
 }
 
 (async () => {
+  await testAuthUrlOverridePolicy();
+  testPublicAuthSchema();
   await testCredentialsFilePermissions();
   await testOAuthCallbackRouting();
+  testInputValidation();
+  testUploadLimits();
   console.log('security self-test passed');
 })().catch((err) => {
   console.error(err);

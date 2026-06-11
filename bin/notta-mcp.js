@@ -10,9 +10,14 @@ const { search } = require('../src/commands/search');
 const { list } = require('../src/commands/list');
 const { getStatus, waitForCompletion } = require('../src/commands/status');
 const { getCredentialsPath } = require('../src/lib/credentials');
+const { ID_PATTERN, ORDER_BY_VALUES } = require('../src/lib/validation');
+const { version } = require('../package.json');
 const fs = require('fs');
 
-const server = new McpServer({ name: 'notta-mcp', version: '1.0.0' });
+const identifierDescription = '1-128 characters: letters, numbers, underscores, or hyphens';
+const recordIdSchema = z.string().regex(ID_PATTERN, `Record ID must be ${identifierDescription}`);
+const groupIdSchema = z.string().regex(ID_PATTERN, `Folder ID must be ${identifierDescription}`);
+const server = new McpServer({ name: 'notta-mcp', version });
 
 const NO_CREDENTIALS_MESSAGE = `No credentials found. Please follow these steps to authenticate:
 
@@ -37,7 +42,6 @@ server.registerTool(
     description: 'Start the Notta OAuth flow. Opens the authorization page in the browser and saves credentials locally for this desktop extension.',
     inputSchema: z.object({
       port: z.number().int().optional().describe('Local callback server port (default: 9999)'),
-      url:  z.string().optional().describe('Override auth URL (overrides NOTTA_AUTH_URL env var)'),
     }),
     annotations: {
       title: 'Authorize Notta',
@@ -47,9 +51,9 @@ server.registerTool(
       openWorldHint: true,
     },
   },
-  async ({ port, url } = {}) => {
+  async ({ port } = {}) => {
     try {
-      const message = await authSetup({ port, url });
+      const message = await authSetup({ port });
       return { content: [{ type: 'text', text: message }] };
     } catch (err) {
       return { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true };
@@ -94,7 +98,7 @@ server.registerTool(
     title: 'Check Transcription Status',
     description: 'Check the transcription status for a given Notta record ID. Set wait=true to poll until completion.',
     inputSchema: z.object({
-      record_id: z.string().describe('Record ID to check'),
+      record_id: recordIdSchema.describe('Record ID to check'),
       wait:      z.boolean().optional().describe('If true, poll until transcription completes'),
     }),
     annotations: {
@@ -124,7 +128,7 @@ server.registerTool(
     title: 'View Transcription Result',
     description: 'View the transcription result for a given Notta record ID.',
     inputSchema: z.object({
-      record_id: z.string().describe('Record ID to retrieve'),
+      record_id: recordIdSchema.describe('Record ID to retrieve'),
     }),
     annotations: {
       title: 'View Transcription Result',
@@ -154,8 +158,8 @@ server.registerTool(
     description: 'Search Notta records by keyword.',
     inputSchema: z.object({
       keyword:   z.string().describe('Search keyword'),
-      page:      z.number().int().optional().describe('Page number (default: 1)'),
-      page_size: z.number().int().max(199).optional().describe('Page size, max 199 (default: 100)'),
+      page:      z.number().int().min(1).optional().describe('Page number (default: 1)'),
+      page_size: z.number().int().min(1).max(199).optional().describe('Page size, max 199 (default: 100)'),
     }),
     annotations: {
       title: 'Search Notta Records',
@@ -184,10 +188,10 @@ server.registerTool(
     title: 'List Notta Records',
     description: 'List Notta records and folders. Each item has a type ("record" or "group") and an id. When type is "group", use id as group_id to list its contents. When type is "record", use id as record_id for view/status.',
     inputSchema: z.object({
-      group_id:   z.string().optional().describe('Folder ID to list (default: 0 = root). Use id from a "group" item returned by a previous list call.'),
-      page:       z.number().int().optional().describe('Page number (default: 1)'),
-      page_size:  z.number().int().max(199).optional().describe('Page size, max 199 (default: 100)'),
-      order_by:   z.string().optional().describe('Order by field (default: created)'),
+      group_id:   groupIdSchema.optional().describe('Folder ID to list (default: 0 = root). Use id from a "group" item returned by a previous list call.'),
+      page:       z.number().int().min(1).optional().describe('Page number (default: 1)'),
+      page_size:  z.number().int().min(1).max(199).optional().describe('Page size, max 199 (default: 100)'),
+      order_by:   z.enum(ORDER_BY_VALUES).optional().describe('Order by field (default: created)'),
       order_type: z.enum(['asc', 'desc']).optional().describe('Order direction (default: desc)'),
     }),
     annotations: {

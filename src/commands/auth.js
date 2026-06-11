@@ -1,12 +1,18 @@
 const http = require('http');
 const crypto = require('crypto');
-const { getAuthUrl } = require('../config/environments');
+const {
+  DEV_URL_OVERRIDE_ENV,
+  getAuthUrl,
+  isDevUrlOverrideAllowed,
+} = require('../config/environments');
 const { saveCredentials, getCredentialsPath } = require('../lib/credentials');
 
 const DEFAULT_PORT = 9999;
 const CALLBACK_HOST = '127.0.0.1';
 const MAX_CALLBACK_BODY_BYTES = 1024 * 1024;
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
+const ALLOWED_AUTH_ORIGIN = 'https://app.notta.ai';
+const ALLOWED_AUTH_PATHNAME = '/auth-cli';
 
 function findAvailablePort(startPort) {
   return new Promise((resolve, reject) => {
@@ -71,8 +77,28 @@ function validateCallbackState(params, expectedState) {
   }
 }
 
-function buildAuthUrl(authUrl, redirectUrl, state) {
+function resolveAuthUrl(options = {}) {
+  if (options.url && !isDevUrlOverrideAllowed()) {
+    throw new Error(
+      `Auth URL overrides are disabled for published builds. Set ${DEV_URL_OVERRIDE_ENV}=1 only for local development.`
+    );
+  }
+  return options.url || getAuthUrl();
+}
+
+function validateAuthUrl(authUrl) {
   const url = new URL(authUrl);
+  if (
+    !isDevUrlOverrideAllowed() &&
+    (url.origin !== ALLOWED_AUTH_ORIGIN || url.pathname !== ALLOWED_AUTH_PATHNAME)
+  ) {
+    throw new Error('Unsupported Notta authorization URL.');
+  }
+  return url;
+}
+
+function buildAuthUrl(authUrl, redirectUrl, state) {
+  const url = validateAuthUrl(authUrl);
   url.searchParams.set('redirect_url', redirectUrl);
   url.searchParams.set('state', state);
   return url.toString();
@@ -111,7 +137,7 @@ function respondHtml(res, statusCode, title, body) {
 async function authSetup(options = {}) {
   const preferredPort = parseInt(options.port, 10) || DEFAULT_PORT;
   const port = await findAvailablePort(preferredPort);
-  const authUrl = options.url || getAuthUrl();
+  const authUrl = resolveAuthUrl(options);
   const credentialsPath = getCredentialsPath();
   const state = createCallbackState();
   const callbackPath = `/callback/${state}`;
@@ -183,8 +209,14 @@ async function authSetup(options = {}) {
       timeoutId = setTimeout(() => {
         finish(new Error('Authorization timed out. Please run auth_setup again.'));
       }, AUTH_TIMEOUT_MS);
-      const redirectUrl = `http://${CALLBACK_HOST}:${port}${callbackPath}`;
-      const fullAuthUrl = buildAuthUrl(authUrl, redirectUrl, state);
+      let fullAuthUrl;
+      try {
+        const redirectUrl = `http://${CALLBACK_HOST}:${port}${callbackPath}`;
+        fullAuthUrl = buildAuthUrl(authUrl, redirectUrl, state);
+      } catch (err) {
+        finish(err);
+        return;
+      }
 
       if (typeof options.onAuthUrl === 'function') {
         options.onAuthUrl(fullAuthUrl);
@@ -206,4 +238,4 @@ async function authSetup(options = {}) {
   });
 }
 
-module.exports = { authSetup };
+module.exports = { authSetup, buildAuthUrl };

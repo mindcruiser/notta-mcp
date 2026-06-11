@@ -16,7 +16,7 @@ npm run mcpb:pack
 
 Install the generated `.mcpb` file in Claude Desktop from Settings > Extensions > Install Extension.
 
-During installation, choose the local folders that Notta is allowed to read files from. The `transcribe` tool rejects file paths outside those folders.
+During installation, choose the local folders that Notta is allowed to read files from. The `transcribe` tool rejects file paths outside those folders and rejects files larger than 2 GB or longer than 4 hours.
 
 ## First-Time Authentication
 
@@ -26,13 +26,15 @@ After installing the extension, ask Claude to run the `auth_setup` tool. It open
 ~/.config/notta_cli/credentials.json
 ```
 
+The credentials directory is restricted to `0700`, the credentials file is restricted to `0600`, and temporary S3 upload credentials are kept only in memory.
+
 After authorization succeeds, retry the Notta action.
 
 ## Available Tools
 
 | Tool | Access | Description | Parameters |
 |------|--------|-------------|------------|
-| `auth_setup` | Write local credentials | Start the Notta OAuth flow in a browser. | `port`, `url` |
+| `auth_setup` | Write local credentials | Start the Notta OAuth flow in a browser. | `port` |
 | `transcribe` | Upload/create | Upload an allowed local audio/video file and start transcription. | `file`, `language` |
 | `status` | Read-only | Check transcription status for a Notta record. | `record_id`, `wait` |
 | `view` | Read-only | Get transcription result for a Notta record. | `record_id` |
@@ -42,6 +44,8 @@ After authorization succeeds, retry the Notta action.
 ## Supported Media Formats
 
 `wav`, `mp3`, `m4a`, `caf`, `aiff`, `avi`, `rmvb`, `flv`, `mp4`, `mov`, `wmv`, `wma`, `webm`, `3gp`, `ogg`, `mts`
+
+Maximum upload size is 2 GB. Maximum upload duration is 4 hours.
 
 ## Supported Languages
 
@@ -80,7 +84,7 @@ You may pass multiple allowed folders as additional arguments.
 
 ## Privacy
 
-This extension processes data through Notta services. When you use `transcribe`, the extension reads the selected local media file, uploads it using Notta-provided S3 upload credentials, and creates a Notta transcription record. Record listing, search, status, and view tools call Notta's public API using your local Notta credentials.
+This extension processes data through Notta services. When you use `transcribe`, the extension reads the selected local media file from an allowed folder, enforces the 2 GB and 4 hour client-side upload limits, uploads it using Notta-provided S3 upload credentials, and creates a Notta transcription record. Record listing, search, status, and view tools call Notta's public API using your local Notta credentials.
 
 Notta privacy policy: https://www.notta.ai/en/privacy
 

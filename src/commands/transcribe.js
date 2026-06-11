@@ -9,6 +9,8 @@ const SUPPORTED_EXTENSIONS = new Set([
   '.wav', '.mp3', '.m4a', '.caf', '.aiff', '.avi', '.rmvb',
   '.flv', '.mp4', '.mov', '.wmv', '.wma', '.webm', '.3gp', '.ogg', '.mts',
 ]);
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_UPLOAD_DURATION_SECONDS = 4 * 60 * 60;
 let cachedS3Credentials = null;
 
 function expandHome(inputPath) {
@@ -96,7 +98,7 @@ function assertFileIsAllowed(filePath) {
   }
 }
 
-async function validateMediaFile(filePath) {
+function validateMediaStats(filePath, stats) {
   const ext = path.extname(filePath).toLowerCase();
   if (!SUPPORTED_EXTENSIONS.has(ext)) {
     throw new Error(
@@ -105,23 +107,44 @@ async function validateMediaFile(filePath) {
     );
   }
 
-  const { size } = fs.statSync(filePath);
-  if (size === 0) {
+  if (!stats.isFile()) {
+    throw new Error('Path is not a regular file.');
+  }
+  if (stats.size === 0) {
     throw new Error('File is empty (0 bytes).');
   }
+  if (stats.size > MAX_UPLOAD_BYTES) {
+    throw new Error('File exceeds the maximum upload size of 2 GB.');
+  }
+}
+
+function validateMediaMetadata(metadata) {
+  const channels = metadata?.format?.numberOfChannels;
+  if (!channels || channels < 1) {
+    throw new Error('No audio track found in the file. Only files with at least one audio track can be transcribed.');
+  }
+
+  const duration = metadata?.format?.duration;
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+    throw new Error('Could not determine media duration. The file cannot be uploaded safely.');
+  }
+  if (duration > MAX_UPLOAD_DURATION_SECONDS) {
+    throw new Error('File exceeds the maximum upload duration of 4 hours.');
+  }
+}
+
+async function validateMediaFile(filePath) {
+  validateMediaStats(filePath, fs.statSync(filePath));
 
   // Parse file headers to confirm an audio track exists
   const { parseFile } = await import('music-metadata');
   let metadata;
   try {
-    metadata = await parseFile(filePath, { duration: false, skipCovers: true });
+    metadata = await parseFile(filePath, { duration: true, skipCovers: true });
   } catch {
     throw new Error('Could not parse the file. It may be corrupted or not a valid audio/video file.');
   }
-  const channels = metadata.format.numberOfChannels;
-  if (!channels || channels < 1) {
-    throw new Error('No audio track found in the file. Only files with at least one audio track can be transcribed.');
-  }
+  validateMediaMetadata(metadata);
 }
 
 async function getS3Credentials() {
@@ -202,4 +225,11 @@ async function transcribe(filePath, options = {}) {
   return { record_id: recordId };
 }
 
-module.exports = { transcribe };
+module.exports = {
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_DURATION_SECONDS,
+  transcribe,
+  validateMediaFile,
+  validateMediaMetadata,
+  validateMediaStats,
+};
